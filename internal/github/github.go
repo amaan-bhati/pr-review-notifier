@@ -29,11 +29,12 @@ type User struct {
 
 // PR is an open pull request found by search.
 type PR struct {
-	Number  int    `json:"number"`
-	Title   string `json:"title"`
-	HTMLURL string `json:"html_url"`
-	RepoURL string `json:"repository_url"`
-	User    User   `json:"user"`
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	HTMLURL   string    `json:"html_url"`
+	RepoURL   string    `json:"repository_url"`
+	User      User      `json:"user"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Repo returns owner/name.

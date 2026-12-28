@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/amaan-bhati/pr-review-notifier/internal/github"
@@ -127,20 +128,49 @@ func (w *Watcher) Poll() ([]Event, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	var events []Event
-	var errs []error
+	var (
+		events []Event
+		errs   []error
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+		sem    = make(chan struct{}, 8)
+		done   = map[string]time.Time{}
+	)
 	watched := 0
 	for _, pr := range prs {
 		if !w.allowed(pr.Repo()) {
 			continue
 		}
 		watched++
-		evs, err := w.pollPR(pr)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s#%d: %w", pr.Repo(), pr.Number, err))
-			continue
+		key := fmt.Sprintf("%s#%d", pr.Repo(), pr.Number)
+		if last, ok := w.State.Checked[key]; ok && pr.UpdatedAt.Before(last.Add(-2*time.Minute)) {
+			continue // nothing happened on this PR since the last poll
 		}
-		events = append(events, evs...)
+		seen, known := w.State.Seen[key]
+		if !known {
+			seen = map[string]bool{}
+			w.State.Seen[key] = seen
+		}
+		since := w.State.Checked[key]
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(pr github.PR) {
+			defer func() { <-sem; wg.Done() }()
+			started := time.Now()
+			evs, err := w.pollPR(pr, seen, known, since)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", key, err))
+				return
+			}
+			done[key] = started
+			events = append(events, evs...)
+		}(pr)
+	}
+	wg.Wait()
+	for k, t := range done {
+		w.State.Checked[k] = t
 	}
 	sortByTime(events)
 	if err := w.State.Save(); err != nil {
@@ -161,18 +191,14 @@ func (w *Watcher) allowed(repo string) bool {
 	return false
 }
 
-func (w *Watcher) pollPR(pr github.PR) ([]Event, error) {
-	key := fmt.Sprintf("%s#%d", pr.Repo(), pr.Number)
-	seen, known := w.State.Seen[key]
-	if !known {
-		seen = map[string]bool{}
-		w.State.Seen[key] = seen
-	}
-	since := w.State.Checked[key].Add(-2 * time.Minute) // overlap guards against clock skew
-	if !known {
+// pollPR fetches one PR's activity. seen is owned by this PR only, so it is
+// safe to mutate from the PR's goroutine.
+func (w *Watcher) pollPR(pr github.PR, seen map[string]bool, known bool, since time.Time) ([]Event, error) {
+	if known && !since.IsZero() {
+		since = since.Add(-2 * time.Minute) // overlap guards against clock skew
+	} else {
 		since = time.Time{}
 	}
-	started := time.Now()
 
 	base := Event{Repo: pr.Repo(), Number: pr.Number, Title: pr.Title}
 	var found []Event
@@ -231,7 +257,6 @@ func (w *Watcher) pollPR(pr github.PR) ([]Event, error) {
 			fresh = append(fresh, e)
 		}
 	}
-	w.State.Checked[key] = started
 	return fresh, nil
 }
 
