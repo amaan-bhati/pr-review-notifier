@@ -3,6 +3,7 @@ package watch
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -127,6 +128,7 @@ func (w *Watcher) Poll() ([]Event, int, error) {
 		return nil, 0, err
 	}
 	var events []Event
+	var errs []error
 	watched := 0
 	for _, pr := range prs {
 		if !w.allowed(pr.Repo()) {
@@ -135,12 +137,16 @@ func (w *Watcher) Poll() ([]Event, int, error) {
 		watched++
 		evs, err := w.pollPR(pr)
 		if err != nil {
-			return events, watched, fmt.Errorf("%s#%d: %w", pr.Repo(), pr.Number, err)
+			errs = append(errs, fmt.Errorf("%s#%d: %w", pr.Repo(), pr.Number, err))
+			continue
 		}
 		events = append(events, evs...)
 	}
 	sortByTime(events)
-	return events, watched, w.State.Save()
+	if err := w.State.Save(); err != nil {
+		errs = append(errs, err)
+	}
+	return events, watched, errors.Join(errs...)
 }
 
 func (w *Watcher) allowed(repo string) bool {

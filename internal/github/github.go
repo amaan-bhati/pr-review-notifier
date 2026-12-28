@@ -133,14 +133,14 @@ func (c *Client) OpenPRs(query string) ([]PR, error) {
 // IssueComments returns conversation comments on a PR since t.
 func (c *Client) IssueComments(repo string, n int, since time.Time) ([]Comment, error) {
 	var out []Comment
-	p := fmt.Sprintf("/repos/%s/issues/%d/comments?per_page=100&since=%s", repo, n, since.UTC().Format(time.RFC3339))
+	p := fmt.Sprintf("/repos/%s/issues/%d/comments?per_page=100%s", repo, n, sinceParam(since))
 	return out, c.get(p, &out)
 }
 
 // ReviewComments returns inline code comments on a PR since t.
 func (c *Client) ReviewComments(repo string, n int, since time.Time) ([]Comment, error) {
 	var out []Comment
-	p := fmt.Sprintf("/repos/%s/pulls/%d/comments?per_page=100&sort=created&direction=desc&since=%s", repo, n, since.UTC().Format(time.RFC3339))
+	p := fmt.Sprintf("/repos/%s/pulls/%d/comments?per_page=100&sort=created&direction=desc%s", repo, n, sinceParam(since))
 	return out, c.get(p, &out)
 }
 
@@ -148,4 +148,11 @@ func (c *Client) ReviewComments(repo string, n int, since time.Time) ([]Comment,
 func (c *Client) Reviews(repo string, n int) ([]Review, error) {
 	var out []Review
 	return out, c.get(fmt.Sprintf("/repos/%s/pulls/%d/reviews?per_page=100", repo, n), &out)
+}
+
+func sinceParam(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return "&since=" + t.UTC().Format("2006-01-02T15:04:05Z")
 }
