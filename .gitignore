@@ -1,0 +1,9 @@
+/prwatch
+/dist/
+*.exe
+*.test
+.env
+.env.*
+.DS_Store
+.idea/
+.vscode/
